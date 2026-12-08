@@ -316,14 +316,132 @@ class TestRulesComponent(unittest.TestCase):
     # ASSIGN - ASIGNACIÓN DE REGLAS A CATEGORÍAS
     # ========================================================
 
-    # TODO
+    def test_assign_rule_to_category(self):
+        # Es posible asignar una regla a una categoría.
+        weights = {
+            self.atributos["sabor_textura"]: 0.5,
+            self.atributos["calidad_ingredientes"]: 0.5,
+        }
+        rule = self.component.create_rule("Regla comida", weights)
+
+        self.component.assign_rule_to_category(self.comida, rule.id)
+
+        self.assertEqual(self.repository.get_assigned_rule_id(self.comida), rule.id)
+        self.assertTrue(self.repository.is_rule_assigned(rule.id))
+        self.assertIn("comida", self.repository.get_assigned_category_names(rule.id))
+
+    def test_assign_rule_with_shared_attributes_to_both_categories(self):
+        # Una regla con atributos compartidos puede asignarse a varias categorías.
+        weights = {
+            self.atributos["sostenibilidad"]: 0.6,
+            self.atributos["relacion_calidad_precio"]: 0.4,
+        }
+        rule = self.component.create_rule("Regla sostenible global", weights)
+
+        self.component.assign_rule_to_category(self.comida, rule.id)
+        self.component.assign_rule_to_category(self.ropa, rule.id)
+
+        self.assertEqual(self.repository.get_assigned_rule_id(self.comida), rule.id)
+        self.assertEqual(self.repository.get_assigned_rule_id(self.ropa), rule.id)
+        self.assertEqual(
+            self.repository.get_assigned_category_names(rule.id),
+            {"comida", "ropa"},
+        )
+
+    def test_assign_rule_replaces_previous_rule_in_category(self):
+        # Asignar una nueva regla a una categoría sustituye la regla anterior.
+        weights_1 = {self.atributos["sabor_textura"]: 1.0}
+        weights_2 = {self.atributos["calidad_ingredientes"]: 1.0}
+
+        rule_1 = self.component.create_rule("Regla comida 1", weights_1)
+        rule_2 = self.component.create_rule("Regla comida 2", weights_2)
+
+        self.component.assign_rule_to_category(self.comida, rule_1.id)
+        self.component.assign_rule_to_category(self.comida, rule_2.id)
+
+        self.assertEqual(self.repository.get_assigned_rule_id(self.comida), rule_2.id)
+        self.assertFalse(self.repository.is_rule_assigned(rule_1.id))
+        self.assertTrue(self.repository.is_rule_assigned(rule_2.id))
+
+    def test_assign_rule_rejects_incompatible_attributes(self):
+        # No se puede asignar una regla con atributos de una categoría a otra distinta.
+        weights = {
+            self.atributos["sabor_textura"]: 0.5,
+            self.atributos["sostenibilidad"]: 0.5,
+        }
+        rule = self.component.create_rule("Regla comida", weights)
+
+        with self.assertRaises(ViolationError):
+            self.component.assign_rule_to_category(self.ropa, rule.id)
+
+    def test_assign_rule_rejects_non_existent_rule_id(self):
+        # No se puede asignar un identificador que no corresponde a ninguna regla almacenada.
+        from uuid import uuid4
+
+        with self.assertRaises(ViolationError):
+            self.component.assign_rule_to_category(self.comida, uuid4())
+
+    def test_assign_rule_rejects_invalid_rule_id(self):
+        # El identificador ha de ser de tipo UUID.
+        for invalid_id in (None, "", "1234", 1234):
+            with self.subTest(rule_id=invalid_id):
+                with self.assertRaises(ViolationError):
+                    self.component.assign_rule_to_category(self.comida, invalid_id)
+
+    def test_assign_rule_rejects_invalid_category(self):
+        # La categoría ha de ser una instancia de Category.
+        weights = {self.atributos["sabor_textura"]: 1.0}
+        rule = self.component.create_rule("Regla comida", weights)
+
+        for invalid_category in (None, "comida", 123, ["comida"]):
+            with self.subTest(category=invalid_category):
+                with self.assertRaises(ViolationError):
+                    self.component.assign_rule_to_category(invalid_category, rule.id)
+
+    def test_failed_assignment_does_not_modify_repository(self):
+        # Una asignación rechazada no debe alterar las asignaciones existentes.
+        weights_comida = {self.atributos["sabor_textura"]: 1.0}
+        weights_ropa = {self.atributos["calidad_tejido_confeccion"]: 1.0}
+
+        rule_comida = self.component.create_rule("Regla comida", weights_comida)
+        rule_ropa = self.component.create_rule("Regla ropa", weights_ropa)
+
+        self.component.assign_rule_to_category(self.comida, rule_comida.id)
+
+        with self.assertRaises(ViolationError):
+            self.component.assign_rule_to_category(self.comida, rule_ropa.id)
+
+        self.assertEqual(self.repository.get_assigned_rule_id(self.comida), rule_comida.id)
+        self.assertFalse(self.repository.is_rule_assigned(rule_ropa.id))
 
     # ========================================================
     # UNASSIGN - DESASIGNACIÓN DE REGLAS
     # ========================================================
 
-    # TODO
+    def test_unassign_rule_from_category(self):
+        # Es posible quitar la asignación de categoría de una regla.
+        weights = {self.atributos["sabor_textura"]: 1.0}
+        rule = self.component.create_rule("Regla comida", weights)
+        self.component.assign_rule_to_category(self.comida, rule.id)
 
+        result = self.component.unassign_rule_from_category(self.comida)
+
+        self.assertTrue(result)
+        self.assertIsNone(self.repository.get_assigned_rule_id(self.comida))
+        self.assertFalse(self.repository.is_rule_assigned(rule.id))
+        self.assertEqual(self.repository.get_assigned_category_names(rule.id), set())
+
+    def test_unassign_rule_rejects_category_without_assigned_rule(self):
+        # No es posible desasignar una categoría que no tiene una regla asociada.
+        with self.assertRaises(ViolationError):
+            self.component.unassign_rule_from_category(self.comida)
+
+    def test_unassign_rule_rejects_invalid_category(self):
+        # La categoría ha de ser una instancia de Category.
+        for invalid_category in (None, "comida", 123, ["comida"]):
+            with self.subTest(category=invalid_category):
+                with self.assertRaises(ViolationError):
+                    self.component.unassign_rule_from_category(invalid_category)
 
 if __name__ == "__main__":
     unittest.main()
