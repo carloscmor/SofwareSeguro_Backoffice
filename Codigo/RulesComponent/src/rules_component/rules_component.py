@@ -5,70 +5,9 @@ from uuid import UUID
 from icontract import require, ensure
 from mocks import Attribute, Category, Rule
 
-
-# ============================================================
-# INTERFAZ DEL REPOSITORIO
-# ============================================================
-
-class RuleRepository(Protocol):
-    """
-    Define las operaciones que RulesComponent necesita
-    del repositorio del modelo.
-    """
-
-    def insert_rule(self, rule: Rule) -> Rule: ...
-    def get_rule_by_id(self, rule_id: UUID) -> Rule | None: ...
-    def get_all_rules(self) -> list[Rule]: ...
-    def find_rules_by_name(self, name: str) -> list[Rule]: ...
-    def update_rule(self, rule: Rule) -> Rule: ...
-    def delete_rule(self, rule_id: UUID) -> None: ...
-
-    def assign_rule_to_category(
-        self, category: Category, rule_id: UUID
-    ) -> None: ...
-
-    def get_assigned_rule_id(self, category: Category) -> UUID | None: ...
-    def unassign_rule_from_category(self, category: Category) -> bool: ...
-    def is_rule_assigned(self, rule_id: UUID) -> bool: ...
-    def get_assigned_category_names(self, rule_id: UUID) -> set[str]: ...
-
-
-# ============================================================
-# RULES COMPONENT
-# ============================================================
-
-class RulesComponent:
-    """
-    Controlador encargado de gestionar las reglas y sus
-    asignaciones/desasignaciones a categorías.
-
-    Las validaciones y garantías de seguridad pertenecen principalmente
-    a este componente. El repositorio utilizado actúa como un mock que proporciona
-    las operaciones de almacenamiento del modelo.
-    """
-
-    def __init__(self, repository: RuleRepository):
-        self._repository = repository
-
-    # ========================================================
-    # CREATE
-    # ========================================================
-
-
-
-
-    
-  
-from collections.abc import Mapping
 from decimal import Decimal
 from math import isfinite
 from uuid import uuid4
-from typing import Protocol
-from uuid import UUID
-
-from icontract import require, ensure
-from mocks import Attribute, Category, Rule
-
 
 # ============================================================
 # INTERFAZ DEL REPOSITORIO
@@ -95,6 +34,121 @@ class RuleRepository(Protocol):
     def unassign_rule_from_category(self, category: Category) -> bool: ...
     def is_rule_assigned(self, rule_id: UUID) -> bool: ...
     def get_assigned_category_names(self, rule_id: UUID) -> set[str]: ...
+
+# ============================================================
+# FUNCIONES AUXILIARES DE VALIDACIÓN
+# ============================================================
+
+def _can_assign_rule(
+    repository: RuleRepository,
+    category: object,
+    rule_id: object,
+) -> bool:
+    if not isinstance(category, Category):
+        return False
+    if not isinstance(category.name, str) or not category.name.strip():
+        return False
+    if not isinstance(rule_id, UUID):
+        return False
+
+    rule = repository.get_rule_by_id(rule_id)
+    if rule is None or not rule.weights:
+        return False
+
+    return all(category in attribute.categories for attribute in rule.weights)
+
+
+def _can_unassign_rule(
+    repository: RuleRepository,
+    category: object,
+) -> bool:
+    if not isinstance(category, Category):
+        return False
+    if not isinstance(category.name, str) or not category.name.strip():
+        return False
+
+    return repository.get_assigned_rule_id(category) is not None
+
+def _can_create_rule(
+    repository: RuleRepository,
+    name: object,
+    weights: object,
+) -> bool:
+    if not isinstance(name, str) or not name.strip():
+        return False
+    if not isinstance(weights, Mapping) or not weights:
+        return False
+    if not all(isinstance(attribute, Attribute) for attribute in weights):
+        return False
+
+    has_positive = False
+    for weight in weights.values():
+        if not isinstance(weight, (int, float, Decimal)) or isinstance(weight, bool):
+            return False
+        is_finite = (
+            weight.is_finite() if isinstance(weight, Decimal)
+            else isfinite(weight)
+        )
+        if not is_finite or weight < 0:
+            return False
+        if weight > 0:
+            has_positive = True
+
+    if not has_positive:
+        return False
+
+    return not repository.find_rules_by_name(name.strip())
+
+def _can_update_rule(
+    repository: RuleRepository,
+    rule_id: object,
+    name: object,
+    weights: object,
+) -> bool:
+    if not isinstance(rule_id, UUID):
+        return False
+    if repository.get_rule_by_id(rule_id) is None:
+        return False
+    if not isinstance(name, str) or not name.strip():
+        return False
+    if not isinstance(weights, Mapping) or not weights:
+        return False
+    if not all(
+        isinstance(attribute, Attribute)
+        and isinstance(attribute.name, str)
+        and bool(attribute.name.strip())
+        for attribute in weights
+    ):
+        return False
+
+    has_positive = False
+    for weight in weights.values():
+        if not isinstance(weight, (int, float, Decimal)) or isinstance(weight, bool):
+            return False
+        is_finite = (
+            weight.is_finite() if isinstance(weight, Decimal)
+            else isfinite(weight)
+        )
+        if not is_finite or weight < 0:
+            return False
+        if weight > 0:
+            has_positive = True
+
+    if not has_positive:
+        return False
+
+    existing_with_name = repository.find_rules_by_name(name.strip())
+    if any(existing.id != rule_id for existing in existing_with_name):
+        return False
+
+    assigned_categories = repository.get_assigned_category_names(rule_id)
+    if assigned_categories:
+        for attribute in weights:
+            attribute_category_names = {cat.name for cat in attribute.categories}
+            if not assigned_categories.issubset(attribute_category_names):
+                return False
+
+    return True
 
 
 # ============================================================
@@ -122,23 +176,7 @@ class RulesComponent:
     # La validación se realiza antes de modificar el repositorio.
     @require(
         lambda self, name, weights:
-        isinstance(name, str)
-        and bool(name.strip())
-        and isinstance(weights, Mapping)
-        and bool(weights)
-        and all(isinstance(attribute, Attribute) for attribute in weights)
-        and all(
-            isinstance(weight, (int, float, Decimal))
-            and not isinstance(weight, bool)
-            and (
-                weight.is_finite() if isinstance(weight, Decimal)
-                else isfinite(weight)
-            )
-            and weight >= 0
-            for weight in weights.values()
-        )
-        and any(weight > 0 for weight in weights.values())
-        and not self._repository.find_rules_by_name(name.strip())
+        _can_create_rule(self._repository, name, weights)
     )
     # ENSURE: regla creada con los datos pedidos, almacenada e identificador válido.
     @ensure(
@@ -201,18 +239,25 @@ class RulesComponent:
         return self._repository.get_all_rules()
 
     # ========================================================
-    # UPDATE 
+    # UPDATE
     # ========================================================
 
-    # REQUIRE: la regla debe existir, el nuevo nombre y los pesos deben ser válidos, el nombre no puede pertenecer a otra regla,
-    # todos los atributos deben ser compatibles con las categorías a las que ya está asignada la regla.
+    # REQUIRE: la regla debe existir, el nuevo nombre y los pesos deben ser válidos,
+    # el nombre no puede pertenecer a otra regla y todos los atributos deben ser
+    # compatibles con las categorías a las que ya está asignada la regla.
     @require(
-        lambda: True
+        lambda self, rule_id, name, weights:
+        _can_update_rule(self._repository, rule_id, name, weights)
     )
-
     # ENSURE: se devuelve la misma regla (mismo ID), con los cambios guardados sin duplicar nombres.
     @ensure(
-        lambda: True
+        lambda self, rule_id, name, weights, result:
+        isinstance(result, Rule)
+        and result.id == rule_id
+        and result.name == name.strip()
+        and result.weights == dict(weights)
+        and self._repository.get_rule_by_id(rule_id) == result
+        and len(self._repository.find_rules_by_name(name.strip())) == 1
     )
     def update_rule(
         self,
@@ -220,10 +265,9 @@ class RulesComponent:
         name: str,
         weights: Mapping[Attribute, float]
     ) -> Rule:
-
-        # TODO
-
-        raise NotImplementedError
+        """Actualiza una regla existente validada y guarda los cambios en el repositorio."""
+        updated_rule = Rule(id=rule_id, name=name.strip(), weights=dict(weights))
+        return self._repository.update_rule(updated_rule)
 
     # ========================================================
     # DELETE
@@ -251,21 +295,22 @@ class RulesComponent:
     # ASIGNACIÓN
     # ========================================================
 
-    # REQUIRE: la categoría y la regla deben ser válidas, la regla debe existir, la categoría no debe tener otra regla
-    # asignada y todos los atributos de la regla deben pertenecer a esa categoría.
+    # REQUIRE: la categoría y la regla deben ser válidas, la regla debe existir
+    # y todos los atributos de la regla deben pertenecer a esa categoría.
+    # Si la categoría ya tenía una regla asignada, se sustituye por la nueva.
     @require(
-        lambda: True
+        lambda self, category, rule_id:
+        _can_assign_rule(self._repository, category, rule_id)
     )
-
     # ENSURE: la categoría queda asignada a la regla indicada.
     @ensure(
-        lambda: True
+        lambda self, category, rule_id:
+        self._repository.get_assigned_rule_id(category) == rule_id
+        and self._repository.is_rule_assigned(rule_id)
+        and category.name in self._repository.get_assigned_category_names(rule_id)
     )
-    def assign_rule(self, category: Category, rule_id: UUID) -> None:
-
-        # TODO
-
-        raise NotImplementedError
+    def assign_rule_to_category(self, category: Category, rule_id: UUID) -> None:
+        self._repository.assign_rule_to_category(category, rule_id)
 
     # ========================================================
     # DESASIGNACIÓN
@@ -273,15 +318,14 @@ class RulesComponent:
 
     # REQUIRE: la categoría debe ser válida y tener actualmente una regla asignada.
     @require(
-        lambda: True
+        lambda self, category:
+        _can_unassign_rule(self._repository, category)
     )
-
-    # ENSURE: la categoría queda sin ninguna regla asignada.
+    # ENSURE: devuelve True y la categoría queda sin ninguna regla asignada.
     @ensure(
-        lambda: True
+        lambda self, category, result:
+        result is True
+        and self._repository.get_assigned_rule_id(category) is None
     )
-    def unassign_rule(self, category: Category) -> None:
-
-        # TODO
-
-        raise NotImplementedError
+    def unassign_rule_from_category(self, category: Category) -> bool:
+        return self._repository.unassign_rule_from_category(category)
