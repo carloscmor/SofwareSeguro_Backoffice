@@ -5,7 +5,6 @@ from rules_component.rules_component import RulesComponent
 from mocks.mock_repository import MockRepository
 from mocks import Attribute, Category, Rule
 
-
 class TestRulesComponent(unittest.TestCase):
 
     # ========================================================

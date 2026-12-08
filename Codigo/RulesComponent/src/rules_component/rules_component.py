@@ -5,70 +5,9 @@ from uuid import UUID
 from icontract import require, ensure
 from mocks import Attribute, Category, Rule
 
-
-# ============================================================
-# INTERFAZ DEL REPOSITORIO
-# ============================================================
-
-class RuleRepository(Protocol):
-    """
-    Define las operaciones que RulesComponent necesita
-    del repositorio del modelo.
-    """
-
-    def insert_rule(self, rule: Rule) -> Rule: ...
-    def get_rule_by_id(self, rule_id: UUID) -> Rule | None: ...
-    def get_all_rules(self) -> list[Rule]: ...
-    def find_rules_by_name(self, name: str) -> list[Rule]: ...
-    def update_rule(self, rule: Rule) -> Rule: ...
-    def delete_rule(self, rule_id: UUID) -> None: ...
-
-    def assign_rule_to_category(
-        self, category: Category, rule_id: UUID
-    ) -> None: ...
-
-    def get_assigned_rule_id(self, category: Category) -> UUID | None: ...
-    def unassign_rule_from_category(self, category: Category) -> bool: ...
-    def is_rule_assigned(self, rule_id: UUID) -> bool: ...
-    def get_assigned_category_names(self, rule_id: UUID) -> set[str]: ...
-
-
-# ============================================================
-# RULES COMPONENT
-# ============================================================
-
-class RulesComponent:
-    """
-    Controlador encargado de gestionar las reglas y sus
-    asignaciones/desasignaciones a categorías.
-
-    Las validaciones y garantías de seguridad pertenecen principalmente
-    a este componente. El repositorio utilizado actúa como un mock que proporciona
-    las operaciones de almacenamiento del modelo.
-    """
-
-    def __init__(self, repository: RuleRepository):
-        self._repository = repository
-
-    # ========================================================
-    # CREATE
-    # ========================================================
-
-
-
-
-    
-  
-from collections.abc import Mapping
 from decimal import Decimal
 from math import isfinite
 from uuid import uuid4
-from typing import Protocol
-from uuid import UUID
-
-from icontract import require, ensure
-from mocks import Attribute, Category, Rule
-
 
 # ============================================================
 # INTERFAZ DEL REPOSITORIO
@@ -95,6 +34,40 @@ class RuleRepository(Protocol):
     def unassign_rule_from_category(self, category: Category) -> bool: ...
     def is_rule_assigned(self, rule_id: UUID) -> bool: ...
     def get_assigned_category_names(self, rule_id: UUID) -> set[str]: ...
+
+# ============================================================
+# FUNCIONES AUXILIARES DE VALIDACIÓN
+# ============================================================
+
+def _can_assign_rule(
+    repository: RuleRepository,
+    category: object,
+    rule_id: object,
+) -> bool:
+    if not isinstance(category, Category):
+        return False
+    if not isinstance(category.name, str) or not category.name.strip():
+        return False
+    if not isinstance(rule_id, UUID):
+        return False
+
+    rule = repository.get_rule_by_id(rule_id)
+    if rule is None or not rule.weights:
+        return False
+
+    return all(category in attribute.categories for attribute in rule.weights)
+
+
+def _can_unassign_rule(
+    repository: RuleRepository,
+    category: object,
+) -> bool:
+    if not isinstance(category, Category):
+        return False
+    if not isinstance(category.name, str) or not category.name.strip():
+        return False
+
+    return repository.get_assigned_rule_id(category) is not None
 
 
 # ============================================================
@@ -251,21 +224,22 @@ class RulesComponent:
     # ASIGNACIÓN
     # ========================================================
 
-    # REQUIRE: la categoría y la regla deben ser válidas, la regla debe existir, la categoría no debe tener otra regla
-    # asignada y todos los atributos de la regla deben pertenecer a esa categoría.
+    # REQUIRE: la categoría y la regla deben ser válidas, la regla debe existir
+    # y todos los atributos de la regla deben pertenecer a esa categoría.
+    # Si la categoría ya tenía una regla asignada, se sustituye por la nueva.
     @require(
-        lambda: True
+        lambda self, category, rule_id:
+        _can_assign_rule(self._repository, category, rule_id)
     )
-
     # ENSURE: la categoría queda asignada a la regla indicada.
     @ensure(
-        lambda: True
+        lambda self, category, rule_id:
+        self._repository.get_assigned_rule_id(category) == rule_id
+        and self._repository.is_rule_assigned(rule_id)
+        and category.name in self._repository.get_assigned_category_names(rule_id)
     )
-    def assign_rule(self, category: Category, rule_id: UUID) -> None:
-
-        # TODO
-
-        raise NotImplementedError
+    def assign_rule_to_category(self, category: Category, rule_id: UUID) -> None:
+        self._repository.assign_rule_to_category(category, rule_id)
 
     # ========================================================
     # DESASIGNACIÓN
@@ -273,15 +247,14 @@ class RulesComponent:
 
     # REQUIRE: la categoría debe ser válida y tener actualmente una regla asignada.
     @require(
-        lambda: True
+        lambda self, category:
+        _can_unassign_rule(self._repository, category)
     )
-
-    # ENSURE: la categoría queda sin ninguna regla asignada.
+    # ENSURE: devuelve True y la categoría queda sin ninguna regla asignada.
     @ensure(
-        lambda: True
+        lambda self, category, result:
+        result is True
+        and self._repository.get_assigned_rule_id(category) is None
     )
-    def unassign_rule(self, category: Category) -> None:
-
-        # TODO
-
-        raise NotImplementedError
+    def unassign_rule_from_category(self, category: Category) -> bool:
+        return self._repository.unassign_rule_from_category(category)

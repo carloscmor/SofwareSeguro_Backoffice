@@ -1,2 +1,9 @@
 .idea
 *vpp.bak*
+#Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+#Configuracion local de VS Code
+.vscode/
