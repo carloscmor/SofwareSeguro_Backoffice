@@ -51,7 +51,7 @@ class RulesComponent:
         self._repository = repository
 
     # ========================================================
-    # CREATE (Hugo)
+    # CREATE
     # ========================================================
 
     # REQUIRE: nombre válido, pesos no vacíos y correctos (atributos válidos y valores numéricos finitos no negativos),
@@ -75,7 +75,7 @@ class RulesComponent:
         raise NotImplementedError
  
     # ========================================================
-    # READ (Juan)
+    # READ
     # ========================================================
 
     # REQUIRE: el identificador debe ser un UUID y corresponder a una regla existente.
@@ -116,7 +116,7 @@ class RulesComponent:
         return self._repository.get_all_rules()
 
     # ========================================================
-    # UPDATE (Mario)
+    # UPDATE 
     # ========================================================
 
     # REQUIRE: la regla debe existir, el nuevo nombre y los pesos deben ser válidos, el nombre no puede pertenecer a otra regla,
@@ -141,7 +141,7 @@ class RulesComponent:
         raise NotImplementedError
 
     # ========================================================
-    # DELETE (Juan)
+    # DELETE
     # ========================================================
 
     # REQUIRE: la regla debe existir y no estar asignada a ninguna categoría.
@@ -163,7 +163,7 @@ class RulesComponent:
         self._repository.delete_rule(rule_id)
 
     # ========================================================
-    # ASIGNACIÓN (Mario)
+    # ASIGNACIÓN
     # ========================================================
 
     # REQUIRE: la categoría y la regla deben ser válidas, la regla debe existir, la categoría no debe tener otra regla
@@ -183,7 +183,7 @@ class RulesComponent:
         raise NotImplementedError
 
     # ========================================================
-    # DESASIGNACIÓN (sobra)
+    # DESASIGNACIÓN
     # ========================================================
 
     # REQUIRE: la categoría debe ser válida y tener actualmente una regla asignada.

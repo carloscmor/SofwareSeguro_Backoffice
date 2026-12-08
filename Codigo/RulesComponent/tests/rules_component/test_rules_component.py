@@ -67,37 +67,180 @@ class TestRulesComponent(unittest.TestCase):
         )
 
     # ========================================================
-    # CREATE - CREACIÓN DE REGLAS (Juan df)
+    # CREATE - CREACIÓN DE REGLAS
+    # ========================================================
+
+    
+    def test_create_rule(self):
+        # Se debe poder crear una regla correctamente.
+        weights = {
+            self.atributos["sabor_textura"]: 0.2,
+            self.atributos["calidad_ingredientes"]: 0.2,
+            self.atributos["sostenibilidad"]: 0.2,
+            self.atributos["frescura_conservacion"]: 0.2,
+            self.atributos["relacion_calidad_precio"]: 0.2,
+        }
+
+        result = self.component.create_rule("Regla comida", weights)
+
+        self.assertIsInstance(result, Rule)
+        self.assertEqual(result.name, "Regla comida")
+        self.assertEqual(result.weights, weights)
+
+    def test_create_rule_stores_rule_in_repository(self):
+        # La regla creada debe quedar almacenada en el repositorio.
+        weights = {
+            self.atributos["sabor_textura"]: 0.5,
+            self.atributos["calidad_ingredientes"]: 0.5,
+        }
+
+        result = self.component.create_rule("Regla comida", weights)
+
+        stored_rule = self.repository.get_rule_by_id(result.id)
+
+        self.assertIsNotNone(stored_rule)
+        self.assertEqual(stored_rule, result)
+
+    def test_create_rule_generates_unique_ids(self):
+        # Cada regla creada debe tener un identificador diferente.
+        weights = {
+            self.atributos["sabor_textura"]: 1.0,
+        }
+
+        first_rule = self.component.create_rule("Regla 1", weights)
+        second_rule = self.component.create_rule("Regla 2", weights)
+
+        self.assertNotEqual(first_rule.id, second_rule.id)
+
+    def test_create_rule_rejects_empty_name(self):
+        # No se deben permitir nombres vacíos o formados por espacios.
+        weights = {
+            self.atributos["sabor_textura"]: 1.0,
+        }
+
+        for name in ("", "   "):
+            with self.subTest(name=name):
+                with self.assertRaises(ViolationError):
+                    self.component.create_rule(name, weights)
+
+    def test_create_rule_rejects_non_string_name(self):
+        # El nombre de la regla debe ser una cadena.
+        weights = {
+            self.atributos["sabor_textura"]: 1.0,
+        }
+
+        for name in (None, 123, ["Regla"]):
+            with self.subTest(name=name):
+                with self.assertRaises(ViolationError):
+                    self.component.create_rule(name, weights)
+
+    def test_create_rule_rejects_empty_weights(self):
+        # Una regla debe contener al menos un atributo.
+        with self.assertRaises(ViolationError):
+            self.component.create_rule("Regla vacía", {})
+
+    def test_create_rule_rejects_invalid_attributes(self):
+        # Los atributos deben ser instancias de Attribute válidas.
+        weights = {
+            "sabor_textura": 1.0,
+        }
+
+        with self.assertRaises(ViolationError):
+            self.component.create_rule("Regla inválida", weights)
+
+    def test_create_rule_rejects_negative_weights(self):
+        # Los pesos no pueden ser negativos.
+        weights = {
+            self.atributos["sabor_textura"]: -0.2,
+            self.atributos["calidad_ingredientes"]: 1.2,
+        }
+
+        with self.assertRaises(ViolationError):
+            self.component.create_rule("Regla negativa", weights)
+
+    def test_create_rule_rejects_non_numeric_weights(self):
+        # Los pesos deben ser valores numéricos.
+        weights = {
+            self.atributos["sabor_textura"]: "0.5",
+            self.atributos["calidad_ingredientes"]: 0.5,
+        }
+
+        with self.assertRaises(ViolationError):
+            self.component.create_rule("Regla no numérica", weights)
+
+    def test_create_rule_rejects_non_finite_weights(self):
+        # Los pesos deben ser valores numéricos finitos.
+        for invalid_weight in (float("nan"), float("inf"), float("-inf")):
+            with self.subTest(weight=invalid_weight):
+                weights = {
+                    self.atributos["sabor_textura"]: invalid_weight,
+                }
+
+                with self.assertRaises(ViolationError):
+                    self.component.create_rule("Regla no finita", weights)
+
+    def test_create_rule_requires_at_least_one_positive_weight(self):
+        # Al menos uno de los pesos debe ser mayor que cero.
+        weights = {
+            self.atributos["sabor_textura"]: 0.0,
+            self.atributos["calidad_ingredientes"]: 0.0,
+        }
+
+        with self.assertRaises(ViolationError):
+            self.component.create_rule("Regla sin peso positivo", weights)
+
+    def test_create_rule_rejects_duplicate_names(self):
+        # No se pueden crear dos reglas con el mismo nombre.
+        weights = {
+            self.atributos["sabor_textura"]: 1.0,
+        }
+
+        self.component.create_rule("Regla comida", weights)
+
+        with self.assertRaises(ViolationError):
+            self.component.create_rule("Regla comida", weights)
+
+    def test_failed_creation_does_not_modify_repository(self):
+        # Una creación rechazada no debe modificar el repositorio.
+        weights = {
+            self.atributos["sabor_textura"]: 1.0,
+        }
+
+        self.component.create_rule("Regla comida", weights)
+        rules_before = self.repository.get_all_rules()
+
+        with self.assertRaises(ViolationError):
+            self.component.create_rule("Regla comida", weights)
+
+        self.assertEqual(self.repository.get_all_rules(), rules_before)
+
+
+    # ========================================================
+    # READ - CONSULTA DE REGLAS
     # ========================================================
 
     # TODO
 
     # ========================================================
-    # READ - CONSULTA DE REGLAS (José)
+    # UPDATE - ACTUALIZACIÓN DE REGLAS
     # ========================================================
 
     # TODO
 
     # ========================================================
-    # UPDATE - ACTUALIZACIÓN DE REGLAS (Diego)
+    # DELETE - ELIMINACIÓN DE REGLAS
     # ========================================================
 
     # TODO
 
     # ========================================================
-    # DELETE - ELIMINACIÓN DE REGLAS (Hugo)
+    # ASSIGN - ASIGNACIÓN DE REGLAS A CATEGORÍAS
     # ========================================================
 
     # TODO
 
     # ========================================================
-    # ASSIGN - ASIGNACIÓN DE REGLAS A CATEGORÍAS (Carlos)
-    # ========================================================
-
-    # TODO
-
-    # ========================================================
-    # UNASSIGN - DESASIGNACIÓN DE REGLAS (sobra)
+    # UNASSIGN - DESASIGNACIÓN DE REGLAS
     # ========================================================
 
     # TODO
