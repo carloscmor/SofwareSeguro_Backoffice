@@ -99,6 +99,57 @@ def _can_create_rule(
 
     return not repository.find_rules_by_name(name.strip())
 
+def _can_update_rule(
+    repository: RuleRepository,
+    rule_id: object,
+    name: object,
+    weights: object,
+) -> bool:
+    if not isinstance(rule_id, UUID):
+        return False
+    if repository.get_rule_by_id(rule_id) is None:
+        return False
+    if not isinstance(name, str) or not name.strip():
+        return False
+    if not isinstance(weights, Mapping) or not weights:
+        return False
+    if not all(
+        isinstance(attribute, Attribute)
+        and isinstance(attribute.name, str)
+        and bool(attribute.name.strip())
+        for attribute in weights
+    ):
+        return False
+
+    has_positive = False
+    for weight in weights.values():
+        if not isinstance(weight, (int, float, Decimal)) or isinstance(weight, bool):
+            return False
+        is_finite = (
+            weight.is_finite() if isinstance(weight, Decimal)
+            else isfinite(weight)
+        )
+        if not is_finite or weight < 0:
+            return False
+        if weight > 0:
+            has_positive = True
+
+    if not has_positive:
+        return False
+
+    existing_with_name = repository.find_rules_by_name(name.strip())
+    if any(existing.id != rule_id for existing in existing_with_name):
+        return False
+
+    assigned_categories = repository.get_assigned_category_names(rule_id)
+    if assigned_categories:
+        for attribute in weights:
+            attribute_category_names = {cat.name for cat in attribute.categories}
+            if not assigned_categories.issubset(attribute_category_names):
+                return False
+
+    return True
+
 
 # ============================================================
 # RULES COMPONENT
@@ -188,18 +239,25 @@ class RulesComponent:
         return self._repository.get_all_rules()
 
     # ========================================================
-    # UPDATE 
+    # UPDATE
     # ========================================================
 
-    # REQUIRE: la regla debe existir, el nuevo nombre y los pesos deben ser válidos, el nombre no puede pertenecer a otra regla,
-    # todos los atributos deben ser compatibles con las categorías a las que ya está asignada la regla.
+    # REQUIRE: la regla debe existir, el nuevo nombre y los pesos deben ser válidos,
+    # el nombre no puede pertenecer a otra regla y todos los atributos deben ser
+    # compatibles con las categorías a las que ya está asignada la regla.
     @require(
-        lambda: True
+        lambda self, rule_id, name, weights:
+        _can_update_rule(self._repository, rule_id, name, weights)
     )
-
     # ENSURE: se devuelve la misma regla (mismo ID), con los cambios guardados sin duplicar nombres.
     @ensure(
-        lambda: True
+        lambda self, rule_id, name, weights, result:
+        isinstance(result, Rule)
+        and result.id == rule_id
+        and result.name == name.strip()
+        and result.weights == dict(weights)
+        and self._repository.get_rule_by_id(rule_id) == result
+        and len(self._repository.find_rules_by_name(name.strip())) == 1
     )
     def update_rule(
         self,
@@ -207,10 +265,9 @@ class RulesComponent:
         name: str,
         weights: Mapping[Attribute, float]
     ) -> Rule:
-
-        # TODO
-
-        raise NotImplementedError
+        """Actualiza una regla existente validada y guarda los cambios en el repositorio."""
+        updated_rule = Rule(id=rule_id, name=name.strip(), weights=dict(weights))
+        return self._repository.update_rule(updated_rule)
 
     # ========================================================
     # DELETE
