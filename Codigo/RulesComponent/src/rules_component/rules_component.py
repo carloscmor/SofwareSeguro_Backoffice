@@ -69,6 +69,36 @@ def _can_unassign_rule(
 
     return repository.get_assigned_rule_id(category) is not None
 
+def _can_create_rule(
+    repository: RuleRepository,
+    name: object,
+    weights: object,
+) -> bool:
+    if not isinstance(name, str) or not name.strip():
+        return False
+    if not isinstance(weights, Mapping) or not weights:
+        return False
+    if not all(isinstance(attribute, Attribute) for attribute in weights):
+        return False
+
+    has_positive = False
+    for weight in weights.values():
+        if not isinstance(weight, (int, float, Decimal)) or isinstance(weight, bool):
+            return False
+        is_finite = (
+            weight.is_finite() if isinstance(weight, Decimal)
+            else isfinite(weight)
+        )
+        if not is_finite or weight < 0:
+            return False
+        if weight > 0:
+            has_positive = True
+
+    if not has_positive:
+        return False
+
+    return not repository.find_rules_by_name(name.strip())
+
 
 # ============================================================
 # RULES COMPONENT
@@ -95,23 +125,7 @@ class RulesComponent:
     # La validación se realiza antes de modificar el repositorio.
     @require(
         lambda self, name, weights:
-        isinstance(name, str)
-        and bool(name.strip())
-        and isinstance(weights, Mapping)
-        and bool(weights)
-        and all(isinstance(attribute, Attribute) for attribute in weights)
-        and all(
-            isinstance(weight, (int, float, Decimal))
-            and not isinstance(weight, bool)
-            and (
-                weight.is_finite() if isinstance(weight, Decimal)
-                else isfinite(weight)
-            )
-            and weight >= 0
-            for weight in weights.values()
-        )
-        and any(weight > 0 for weight in weights.values())
-        and not self._repository.find_rules_by_name(name.strip())
+        _can_create_rule(self._repository, name, weights)
     )
     # ENSURE: regla creada con los datos pedidos, almacenada e identificador válido.
     @ensure(
