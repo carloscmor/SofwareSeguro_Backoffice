@@ -54,25 +54,110 @@ class RulesComponent:
     # CREATE
     # ========================================================
 
-    # REQUIRE: nombre válido, pesos no vacíos y correctos (atributos válidos y valores numéricos finitos no negativos),
-    # al menos un peso positivo y nombre no utilizado por otra regla.
-    @require(
-        lambda: True
-    )
 
-    # ENSURE: se devuelve una regla que está almacenada en el repositorio y cuyo nombre no está duplicado.
+
+
+    
+  
+from collections.abc import Mapping
+from decimal import Decimal
+from math import isfinite
+from uuid import uuid4
+from typing import Protocol
+from uuid import UUID
+
+from icontract import require, ensure
+from mocks import Attribute, Category, Rule
+
+
+# ============================================================
+# INTERFAZ DEL REPOSITORIO
+# ============================================================
+
+class RuleRepository(Protocol):
+    """
+    Define las operaciones que RulesComponent necesita
+    del repositorio del modelo.
+    """
+
+    def insert_rule(self, rule: Rule) -> Rule: ...
+    def get_rule_by_id(self, rule_id: UUID) -> Rule | None: ...
+    def get_all_rules(self) -> list[Rule]: ...
+    def find_rules_by_name(self, name: str) -> list[Rule]: ...
+    def update_rule(self, rule: Rule) -> Rule: ...
+    def delete_rule(self, rule_id: UUID) -> None: ...
+
+    def assign_rule_to_category(
+        self, category: Category, rule_id: UUID
+    ) -> None: ...
+
+    def get_assigned_rule_id(self, category: Category) -> UUID | None: ...
+    def unassign_rule_from_category(self, category: Category) -> bool: ...
+    def is_rule_assigned(self, rule_id: UUID) -> bool: ...
+    def get_assigned_category_names(self, rule_id: UUID) -> set[str]: ...
+
+
+# ============================================================
+# RULES COMPONENT
+# ============================================================
+
+class RulesComponent:
+    """
+    Controlador encargado de gestionar las reglas y sus
+    asignaciones/desasignaciones a categorías.
+
+    Las validaciones y garantías de seguridad pertenecen principalmente
+    a este componente. El repositorio utilizado actúa como un mock que proporciona
+    las operaciones de almacenamiento del modelo.
+    """
+
+    def __init__(self, repository: RuleRepository):
+        self._repository = repository
+
+    # ========================================================
+    # CREATE
+    # ========================================================
+
+    # REQUIRE: nombre no vacío, único, pesos válidos y al menos uno positivo.
+    # La validación se realiza antes de modificar el repositorio.
+    @require(
+        lambda self, name, weights:
+        isinstance(name, str)
+        and bool(name.strip())
+        and isinstance(weights, Mapping)
+        and bool(weights)
+        and all(isinstance(attribute, Attribute) for attribute in weights)
+        and all(
+            isinstance(weight, (int, float, Decimal))
+            and not isinstance(weight, bool)
+            and (
+                weight.is_finite() if isinstance(weight, Decimal)
+                else isfinite(weight)
+            )
+            and weight >= 0
+            for weight in weights.values()
+        )
+        and any(weight > 0 for weight in weights.values())
+        and not self._repository.find_rules_by_name(name.strip())
+    )
+    # ENSURE: regla creada con los datos pedidos, almacenada e identificador válido.
     @ensure(
-        lambda: True
+        lambda self, name, weights, result:
+        isinstance(result, Rule)
+        and isinstance(result.id, UUID)
+        and result.name == name.strip()
+        and result.weights == dict(weights)
+        and self._repository.get_rule_by_id(result.id) == result
+        and len(self._repository.find_rules_by_name(name.strip())) == 1
     )
     def create_rule(
         self,
         name: str,
         weights: Mapping[Attribute, float]
     ) -> Rule:
-
-        # TODO
-
-        raise NotImplementedError
+        """Crea una regla validada y la almacena en el repositorio."""
+        rule = Rule(id=uuid4(), name=name.strip(), weights=dict(weights))
+        return self._repository.insert_rule(rule)
  
     # ========================================================
     # READ
