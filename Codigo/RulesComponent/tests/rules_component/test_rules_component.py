@@ -231,7 +231,86 @@ class TestRulesComponent(unittest.TestCase):
     # DELETE - ELIMINACIÓN DE REGLAS
     # ========================================================
 
-    # TODO
+    def test_delete_rule_removes_rule_from_repository(self):
+        # Una regla existente y no asignada se elimina correctamente.
+        rule = self.component.create_rule(
+            "Regla comida", {self.atributos["sabor_textura"]: 1.0}
+        )
+
+        result = self.component.delete_rule(rule.id)
+
+        self.assertIsNone(result)
+        self.assertIsNone(self.repository.get_rule_by_id(rule.id))
+        self.assertNotIn(rule, self.repository.get_all_rules())
+
+    def test_delete_rule_preserves_other_rules(self):
+        # El borrado no puede afectar a otras reglas del repositorio.
+        first = self.component.create_rule(
+            "Regla comida", {self.atributos["sabor_textura"]: 1.0}
+        )
+        second = self.component.create_rule(
+            "Regla ropa", {self.atributos["calidad_tejido_confeccion"]: 1.0}
+        )
+
+        self.component.delete_rule(first.id)
+
+        self.assertIsNone(self.repository.get_rule_by_id(first.id))
+        self.assertEqual(self.repository.get_rule_by_id(second.id), second)
+        self.assertEqual(self.repository.get_all_rules(), [second])
+
+    def test_delete_rule_rejects_nonexistent_id(self):
+        # Un UUID sin regla asociada viola la precondición.
+        from uuid import uuid4
+
+        rules_before = self.repository.get_all_rules()
+        with self.assertRaises(ViolationError):
+            self.component.delete_rule(uuid4())
+        self.assertEqual(self.repository.get_all_rules(), rules_before)
+
+    def test_delete_rule_rejects_invalid_id_types(self):
+        # La operación exige un UUID, no cadenas ni otros tipos.
+        from uuid import uuid4
+
+        for invalid_id in (None, 123, str(uuid4()), "' OR '1'='1"):
+            with self.subTest(rule_id=invalid_id):
+                with self.assertRaises(ViolationError):
+                    self.component.delete_rule(invalid_id)
+
+    def test_delete_rule_rejects_already_deleted_rule(self):
+        # No se debe aceptar una segunda eliminación del mismo UUID.
+        rule = self.component.create_rule(
+            "Regla comida", {self.atributos["sabor_textura"]: 1.0}
+        )
+        self.component.delete_rule(rule.id)
+
+        with self.assertRaises(ViolationError):
+            self.component.delete_rule(rule.id)
+        self.assertIsNone(self.repository.get_rule_by_id(rule.id))
+
+    def test_delete_rule_rejects_assigned_rule(self):
+        # Una regla asignada a una categoría no puede eliminarse.
+        rule = self.component.create_rule(
+            "Regla comida", {self.atributos["sabor_textura"]: 1.0}
+        )
+        self.repository.assign_rule_to_category(self.comida, rule.id)
+
+        with self.assertRaises(ViolationError):
+            self.component.delete_rule(rule.id)
+        self.assertEqual(self.repository.get_rule_by_id(rule.id), rule)
+        self.assertEqual(self.repository.get_assigned_rule_id(self.comida), rule.id)
+
+    def test_failed_delete_does_not_modify_repository(self):
+        # Fallar la precondición no debe alterar ninguna regla.
+        from uuid import uuid4
+
+        self.component.create_rule(
+            "Regla comida", {self.atributos["sabor_textura"]: 1.0}
+        )
+        rules_before = self.repository.get_all_rules()
+
+        with self.assertRaises(ViolationError):
+            self.component.delete_rule(uuid4())
+        self.assertEqual(self.repository.get_all_rules(), rules_before)
 
     # ========================================================
     # ASSIGN - ASIGNACIÓN DE REGLAS A CATEGORÍAS
