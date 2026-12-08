@@ -224,7 +224,213 @@ class TestRulesComponent(unittest.TestCase):
     # UPDATE - ACTUALIZACIÓN DE REGLAS
     # ========================================================
 
-    # TODO
+    def test_update_rule_modifies_name_and_weights(self):
+        # Debe poder modificarse una regla existente conservando su ID.
+        initial_weights = {
+            self.atributos["sabor_textura"]: 0.2,
+            self.atributos["calidad_ingredientes"]: 0.2,
+            self.atributos["sostenibilidad"]: 0.2,
+            self.atributos["frescura_conservacion"]: 0.2,
+            self.atributos["relacion_calidad_precio"]: 0.2,
+        }
+        new_weights = {
+            self.atributos["sabor_textura"]: 0.4,
+            self.atributos["calidad_ingredientes"]: 0.2,
+            self.atributos["sostenibilidad"]: 0.1,
+            self.atributos["frescura_conservacion"]: 0.2,
+            self.atributos["relacion_calidad_precio"]: 0.1,
+        }
+        rule = self.component.create_rule("Regla comida", initial_weights)
+
+        result = self.component.update_rule(rule.id, "Regla comida v2", new_weights)
+
+        self.assertIsInstance(result, Rule)
+        self.assertEqual(result.id, rule.id)
+        self.assertEqual(result.name, "Regla comida v2")
+        self.assertEqual(result.weights, new_weights)
+        self.assertEqual(self.repository.get_rule_by_id(rule.id), result)
+
+    def test_update_rule_allows_keeping_same_name(self):
+        # Actualizar solo los pesos manteniendo el mismo nombre debe estar permitido.
+        initial_weights = {self.atributos["calidad_tejido_confeccion"]: 1.0}
+        new_weights = {
+            self.atributos["calidad_tejido_confeccion"]: 0.6,
+            self.atributos["facilidad_cuidado"]: 0.4,
+        }
+        rule = self.component.create_rule("Regla ropa", initial_weights)
+
+        result = self.component.update_rule(rule.id, "Regla ropa", new_weights)
+
+        self.assertEqual(result.id, rule.id)
+        self.assertEqual(result.name, "Regla ropa")
+        self.assertEqual(result.weights, new_weights)
+
+    def test_update_rule_preserves_other_rules_and_assignments(self):
+        # Modificar una regla no debe alterar otras reglas ni sus asignaciones.
+        food_rule = self.component.create_rule(
+            "Regla comida", {self.atributos["sabor_textura"]: 1.0}
+        )
+        clothing_rule = self.component.create_rule(
+            "Regla ropa", {self.atributos["calidad_tejido_confeccion"]: 1.0}
+        )
+        self.component.assign_rule_to_category(self.comida, food_rule.id)
+        self.component.assign_rule_to_category(self.ropa, clothing_rule.id)
+
+        new_food_weights = {self.atributos["calidad_ingredientes"]: 1.0}
+        self.component.update_rule(food_rule.id, "Regla comida nueva", new_food_weights)
+
+        self.assertEqual(self.repository.get_rule_by_id(clothing_rule.id), clothing_rule)
+        self.assertEqual(self.repository.get_assigned_rule_id(self.comida), food_rule.id)
+        self.assertEqual(self.repository.get_assigned_rule_id(self.ropa), clothing_rule.id)
+
+    def test_update_rule_rejects_nonexistent_id(self):
+        # No se debe modificar una regla que no existe en el repositorio.
+        from uuid import uuid4
+
+        weights = {self.atributos["sabor_textura"]: 1.0}
+        with self.assertRaises(ViolationError):
+            self.component.update_rule(uuid4(), "Regla inexistente", weights)
+
+    def test_update_rule_rejects_invalid_id_types(self):
+        # El identificador debe ser un UUID válido (se rechazan otros tipos o inyecciones).
+        from uuid import uuid4
+
+        weights = {self.atributos["sabor_textura"]: 1.0}
+        for invalid_id in (
+            None,
+            42,
+            str(uuid4()),
+            ["comida"],
+            "comida' OR '1'='1",
+            "__import__('os').system('whoami')",
+        ):
+            with self.subTest(rule_id=invalid_id):
+                with self.assertRaises(ViolationError):
+                    self.component.update_rule(invalid_id, "Regla comida", weights)
+
+    def test_update_rule_rejects_empty_or_non_string_name(self):
+        # El nuevo nombre debe ser una cadena no vacía.
+        weights = {self.atributos["sabor_textura"]: 1.0}
+        rule = self.component.create_rule("Regla comida", weights)
+
+        for invalid_name in ("", "   ", None, 42, ["Regla"]):
+            with self.subTest(name=invalid_name):
+                with self.assertRaises(ViolationError):
+                    self.component.update_rule(rule.id, invalid_name, weights)
+
+    def test_update_rule_rejects_duplicate_name(self):
+        # No se puede renombrar una regla usando el nombre de otra ya existente.
+        weights = {self.atributos["sabor_textura"]: 1.0}
+        first_rule = self.component.create_rule("Regla 1", weights)
+        self.component.create_rule("Regla 2", weights)
+
+        with self.assertRaises(ViolationError):
+            self.component.update_rule(first_rule.id, "Regla 2", weights)
+
+    def test_update_rule_rejects_negative_or_non_finite_weights(self):
+        # Pesos negativos, NaN o infinito no son válidos.
+        from decimal import Decimal
+
+        rule = self.component.create_rule(
+            "Regla comida", {self.atributos["sabor_textura"]: 1.0}
+        )
+        invalid_cases = (
+            {
+                self.atributos["sabor_textura"]: 0.6,
+                self.atributos["sostenibilidad"]: -0.1,
+            },
+            {self.atributos["sabor_textura"]: float("nan")},
+            {self.atributos["sabor_textura"]: float("inf")},
+            {self.atributos["sabor_textura"]: float("-inf")},
+            {self.atributos["sabor_textura"]: Decimal("NaN")},
+            {self.atributos["sabor_textura"]: Decimal("Infinity")},
+        )
+        for weights in invalid_cases:
+            with self.subTest(weights=weights):
+                with self.assertRaises(ViolationError):
+                    self.component.update_rule(rule.id, "Regla comida", weights)
+
+    def test_update_rule_rejects_non_numeric_weights(self):
+        # Los pesos deben ser numéricos: cadenas, None y bool se rechazan.
+        rule = self.component.create_rule(
+            "Regla comida", {self.atributos["sabor_textura"]: 1.0}
+        )
+        for bad_weight in ("0.4", None, True, False):
+            with self.subTest(weight=bad_weight):
+                weights = {self.atributos["sabor_textura"]: bad_weight}
+                with self.assertRaises(ViolationError):
+                    self.component.update_rule(rule.id, "Regla comida", weights)
+
+    def test_update_rule_requires_at_least_one_positive_weight(self):
+        # Al menos un peso debe ser mayor que cero.
+        rule = self.component.create_rule(
+            "Regla comida", {self.atributos["sabor_textura"]: 1.0}
+        )
+        weights = {
+            self.atributos["sabor_textura"]: 0.0,
+            self.atributos["calidad_ingredientes"]: 0.0,
+        }
+        with self.assertRaises(ViolationError):
+            self.component.update_rule(rule.id, "Regla comida", weights)
+
+    def test_update_rule_rejects_empty_or_non_mapping_weights(self):
+        # Los nuevos pesos deben ser un diccionario/Mapping no vacío.
+        rule = self.component.create_rule(
+            "Regla comida", {self.atributos["sabor_textura"]: 1.0}
+        )
+        for bad_weights in ({}, None, 42, [1.0]):
+            with self.subTest(weights=bad_weights):
+                with self.assertRaises(ViolationError):
+                    self.component.update_rule(rule.id, "Regla comida", bad_weights)
+
+    def test_update_rule_rejects_invalid_attributes(self):
+        # Las claves de los pesos deben ser instancias válidas de Attribute.
+        rule = self.component.create_rule(
+            "Regla comida", {self.atributos["sabor_textura"]: 1.0}
+        )
+        with self.assertRaises(ViolationError):
+            self.component.update_rule(rule.id, "Regla comida", {"sabor_textura": 1.0})
+
+    def test_update_rule_rejects_incompatible_attributes_for_assigned_category(self):
+        # Si la regla está asignada, todos los nuevos atributos deben ser compatibles con sus categorías.
+        rule = self.component.create_rule(
+            "Regla sostenible", {self.atributos["sostenibilidad"]: 1.0}
+        )
+        self.component.assign_rule_to_category(self.comida, rule.id)
+
+        incompatible_weights = {
+            self.atributos["sostenibilidad"]: 0.5,
+            self.atributos["calidad_tejido_confeccion"]: 0.5,
+        }
+        with self.assertRaises(ViolationError):
+            self.component.update_rule(rule.id, "Regla sostenible", incompatible_weights)
+
+    def test_failed_update_does_not_modify_repository(self):
+        # Una actualización rechazada debe mantener el repositorio intacto.
+        original_weights = {self.atributos["sabor_textura"]: 1.0}
+        rule = self.component.create_rule("Regla comida", original_weights)
+        self.component.create_rule("Otra regla", original_weights)
+        self.component.assign_rule_to_category(self.comida, rule.id)
+
+        rules_before = [
+            (r.id, r.name, r.weights.copy()) for r in self.repository.get_all_rules()
+        ]
+
+        invalid_calls = (
+            ("comida' OR '1'='1", "Regla comida", original_weights),
+            (rule.id, "Otra regla", original_weights),
+            (rule.id, "Regla comida", {self.atributos["sabor_textura"]: "0.1"}),
+            (rule.id, "Regla comida", {self.atributos["calidad_tejido_confeccion"]: 1.0}),
+        )
+        for bad_id, bad_name, bad_weights in invalid_calls:
+            with self.subTest(rule_id=bad_id, name=bad_name, weights=bad_weights):
+                with self.assertRaises(ViolationError):
+                    self.component.update_rule(bad_id, bad_name, bad_weights)
+                rules_after = [
+                    (r.id, r.name, r.weights.copy())
+                    for r in self.repository.get_all_rules()
+                ]
+                self.assertEqual(rules_after, rules_before)
 
     # ========================================================
     # DELETE - ELIMINACIÓN DE REGLAS
