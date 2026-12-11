@@ -1,5 +1,4 @@
-from collections.abc import Mapping
-from typing import Protocol
+from typing import Protocol, Mapping
 from uuid import UUID
 
 from icontract import require, ensure
@@ -78,23 +77,9 @@ def _can_create_rule(
         return False
     if not isinstance(weights, Mapping) or not weights:
         return False
-    if not all(isinstance(attribute, Attribute) for attribute in weights):
-        return False
 
-    has_positive = False
-    for weight in weights.values():
-        if not isinstance(weight, (int, float, Decimal)) or isinstance(weight, bool):
-            return False
-        is_finite = (
-            weight.is_finite() if isinstance(weight, Decimal)
-            else isfinite(weight)
-        )
-        if not is_finite or weight < 0:
-            return False
-        if weight > 0:
-            has_positive = True
-
-    if not has_positive:
+    has_valid_attrs = all(isinstance(attribute, Attribute) for attribute in weights)
+    if not (has_valid_attrs and _has_valid_weights(weights)):
         return False
 
     return not repository.find_rules_by_name(name.strip())
@@ -121,21 +106,7 @@ def _can_update_rule(
     ):
         return False
 
-    has_positive = False
-    for weight in weights.values():
-        if not isinstance(weight, (int, float, Decimal)) or isinstance(weight, bool):
-            return False
-        is_finite = (
-            weight.is_finite() if isinstance(weight, Decimal)
-            else isfinite(weight)
-        )
-        if not is_finite or weight < 0:
-            return False
-        if weight > 0:
-            has_positive = True
-
-    if not has_positive:
-        return False
+    _has_valid_weights(weights)
 
     existing_with_name = repository.find_rules_by_name(name.strip())
     if any(existing.id != rule_id for existing in existing_with_name):
@@ -149,6 +120,22 @@ def _can_update_rule(
                 return False
 
     return True
+
+# Refactor
+def _has_valid_weights(weights: Mapping[object, object]) -> bool:
+    has_positive = False
+    for weight in weights.values():
+        if not isinstance(weight, (int, float, Decimal)) or isinstance(weight, bool):
+            return False
+        is_finite = (
+            weight.is_finite() if isinstance(weight, Decimal)
+            else isfinite(weight)
+        )
+        if not is_finite or weight < 0:
+            return False
+        if weight > 0:
+            has_positive = True
+    return has_positive
 
 
 # ============================================================
@@ -209,7 +196,7 @@ class RulesComponent:
     )
     # ENSURE: la regla devuelta corresponde al identificador solicitado.
     @ensure(lambda result, rule_id: result.id == rule_id)
-    def get_rule(self, rule_id: UUID) -> Rule:
+    def get_rule(self, rule_id: UUID) -> Rule | None:
 
         return self._repository.get_rule_by_id(rule_id)
 
