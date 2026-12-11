@@ -106,7 +106,8 @@ def _can_update_rule(
     ):
         return False
 
-    _has_valid_weights(weights)
+    if not  _has_valid_weights(weights):
+        return False
 
     existing_with_name = repository.find_rules_by_name(name.strip())
     if any(existing.id != rule_id for existing in existing_with_name):
