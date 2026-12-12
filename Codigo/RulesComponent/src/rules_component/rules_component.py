@@ -90,7 +90,21 @@ def _can_update_rule(
     name: object,
     weights: object,
 ) -> bool:
+    """
+    Evalúa si es posible actualizar una regla comprodando varias condiciones:
+        *Los tipos de datos de entradas son los esperados (identificador de regla UUID, los pesos son correctos...)
+        *La regla no estaba almacenada previamente.
+        *Los atributos incluidos pertenecen al conjunto de categorías asociadas a la regla.
 
+    Args:
+        repository: Repositorio de almacenamiento de reglas
+        rule_id: identificador UUID de regla.
+        name: nombre de regla.
+        weights: parámetros de la regla con la ponderación que presenta.
+
+    Returns: Devuelve True en caso de ser válida.
+
+    """
     assigned_categories = (
         repository.get_assigned_category_names(rule_id)
         if isinstance(rule_id, UUID)
