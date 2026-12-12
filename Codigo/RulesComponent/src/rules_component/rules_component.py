@@ -90,37 +90,39 @@ def _can_update_rule(
     name: object,
     weights: object,
 ) -> bool:
-    if not isinstance(rule_id, UUID):
-        return False
-    if repository.get_rule_by_id(rule_id) is None:
-        return False
-    if not isinstance(name, str) or not name.strip():
-        return False
-    if not isinstance(weights, Mapping) or not weights:
-        return False
-    if not all(
-        isinstance(attribute, Attribute)
-        and isinstance(attribute.name, str)
-        and bool(attribute.name.strip())
-        for attribute in weights
-    ):
-        return False
 
-    if not  _has_valid_weights(weights):
-        return False
+    assigned_categories = (
+        repository.get_assigned_category_names(rule_id)
+        if isinstance(rule_id, UUID)
+        else set()
+    )
 
-    existing_with_name = repository.find_rules_by_name(name.strip())
-    if any(existing.id != rule_id for existing in existing_with_name):
-        return False
-
-    assigned_categories = repository.get_assigned_category_names(rule_id)
-    if assigned_categories:
-        for attribute in weights:
-            attribute_category_names = {cat.name for cat in attribute.categories}
-            if not assigned_categories.issubset(attribute_category_names):
-                return False
-
-    return True
+    return bool(
+        isinstance(rule_id, UUID)
+        and repository.get_rule_by_id(rule_id) is not None
+        and isinstance(name, str)
+        and bool(name.strip())
+        and isinstance(weights, Mapping)
+        and bool(weights)
+        and all(
+            isinstance(attribute, Attribute)
+            and isinstance(attribute.name, str)
+            and bool(attribute.name.strip())
+            for attribute in weights
+        )
+        and _has_valid_weights(weights)
+        and not any(
+            existing.id != rule_id
+            for existing in repository.find_rules_by_name(name.strip())
+        )
+        and (
+            not assigned_categories
+            or all(
+                assigned_categories.issubset({cat.name for cat in attribute.categories})
+                for attribute in weights
+            )
+        )
+    )
 
 # Refactor
 def _has_valid_weights(weights: Mapping[object, object]) -> bool:
