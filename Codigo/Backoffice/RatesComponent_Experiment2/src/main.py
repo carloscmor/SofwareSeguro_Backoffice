@@ -1,15 +1,9 @@
-from besos.category import Category
-from besos.attribute import Attribute
-from besos.rule import Rule
-from besos.rate import Rate, MockRatesAPI
+from Backoffice.Mocks.category import Category
+from Backoffice.Mocks.attribute import Attribute
+from Backoffice.Mocks.rule import Rule
+from Backoffice.Mocks.rate import Rate, MockRatesAPI
+from rates_component.rates_component import RatesComponent, AdminSession, READ_RATES, REVIEW_RATES, DISCARD_RATES
 
-from besos.rates_component import (
-    RatesComponent,
-    AdminSession,
-    READ_RATES,
-    REVIEW_RATES,
-    DISCARD_RATES
-)
 
 # Definición de categorías y atributos
 category = Category("Productos alimenticios")

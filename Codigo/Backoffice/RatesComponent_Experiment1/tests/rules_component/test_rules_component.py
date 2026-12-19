@@ -1,8 +1,8 @@
 import unittest
 from icontract.errors import ViolationError
 
-from rules_component.rules_component import RulesComponent
-from mocks.mock_repository import MockRepository
+from Backoffice.RulesComponent.src.rules_component.rules_component import RulesComponent
+from Backoffice.Mocks.mock_repository import MockRepository
 from mocks import Attribute, Category, Rule
 
 class TestRulesComponent(unittest.TestCase):

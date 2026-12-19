@@ -1,9 +1,11 @@
 import unittest
 from icontract.errors import ViolationError
 
-from rules_component.rules_component import RulesComponent
-from mocks.mock_repository import MockRepository
-from mocks import Attribute, Category, Rule
+from Backoffice.RulesComponent.src.rules_component.rules_component import RulesComponent
+from Backoffice.Mocks.mock_repository import MockRepository
+from Backoffice.Mocks.attribute import Attribute
+from Backoffice.Mocks.category import Category
+from Backoffice.Mocks.rule import Rule
 
 class TestRulesComponent(unittest.TestCase):
 
@@ -218,7 +220,62 @@ class TestRulesComponent(unittest.TestCase):
     # READ - CONSULTA DE REGLAS
     # ========================================================
 
-    # TODO
+    def test_get_rule_returns_existing_rule(self):
+        """Debe devolver la regla correspondiente a un UUID existente."""
+        rule = self.component.create_rule(
+            "Regla comida", {self.atributos["sabor_textura"]: 1.0}
+        )
+        fetched = self.component.get_rule(rule.id)
+        self.assertEqual(fetched, rule)
+        self.assertTrue(fetched.verify_integrity())
+
+    def test_get_rule_rejects_nonexistent_or_invalid_id(self):
+        """Consultar un UUID inexistente o tipo inválido debe violar la precondición."""
+        from uuid import uuid4
+
+        for bad_id in (uuid4(), None, "1234", 42):
+            with self.subTest(rule_id=bad_id):
+                with self.assertRaises(ViolationError):
+                    self.component.get_rule(bad_id)
+
+    def test_get_rule_by_name_returns_matching_rule(self):
+        """Debe devolver la regla cuyo nombre coincide exactamente."""
+        rule = self.component.create_rule(
+            "Regla ropa", {self.atributos["calidad_tejido_confeccion"]: 1.0}
+        )
+        fetched = self.component.get_rule_by_name("  Regla ropa  ")
+        self.assertEqual(fetched, rule)
+
+    def test_get_rule_by_name_rejects_unknown_or_empty_name(self):
+        """Buscar un nombre inexistente o vacío debe lanzar ViolationError."""
+        for bad_name in ("", "   ", "Inexistente", None, 123):
+            with self.subTest(name=bad_name):
+                with self.assertRaises(ViolationError):
+                    self.component.get_rule_by_name(bad_name)
+
+    def test_get_all_rules_returns_all_stored_rules(self):
+        """Debe devolver todas las reglas almacenadas en el repositorio."""
+        r1 = self.component.create_rule("Regla 1", {self.atributos["sabor_textura"]: 1.0})
+        r2 = self.component.create_rule("Regla 2", {self.atributos["facilidad_cuidado"]: 1.0})
+
+        all_rules = self.component.get_all_rules()
+        self.assertEqual(all_rules, [r1, r2])
+
+    # ========================================================
+    # SECURITY (STDD) - INTEGRIDAD SHA-256
+    # ========================================================
+
+    def test_tampered_rule_weights_detected_by_integrity_hash(self):
+        """Si un atacante altera los pesos en memoria sin recalcular el hash, debe detectarse."""
+
+        rule = self.component.create_rule(
+            "Regla crítica", {self.atributos["sabor_textura"]: 1.0}
+        )
+        stored = self.repository._rules[rule.id]
+        stored.weights[self.atributos["sabor_textura"]] = 999.0
+
+        with self.assertRaises(ValueError):
+            self.component.get_rule(rule.id)
 
     # ========================================================
     # UPDATE - ACTUALIZACIÓN DE REGLAS
